@@ -1,0 +1,591 @@
+# Chapitre 0 — Vocabulaire de base, mots-clés et rappels de syntaxe
+
+Objectif : à la fin de ce chapitre, tu dois pouvoir **lire** du Rust simple sans
+être bloqué par le vocabulaire, et **écrire** un petit programme avec variables,
+fonctions, boucles et `match`. On ne touche pas encore à l'ownership (chapitre 1),
+mais on va déjà croiser son vocabulaire, parce qu'il est partout.
+
+---
+
+## 0.1 Le modèle mental Rust vs Python/Java
+
+| Concept | Python / Java | Rust |
+|---|---|---|
+| Compilation | Interprété / bytecode JVM | Compilé natif, binaire autonome |
+| Mémoire | Garbage collector | Gérée à la compilation (ownership) |
+| Types | Dynamique (Python) / statique (Java) | Statique, **inférés** |
+| Valeurs par défaut | `null` possible partout | Pas de `null` : `Option<T>` |
+| Erreurs | Exceptions | Valeurs : `Result<T, E>` |
+| Collections | Listes/dicts qui grossissent | `Vec<T>`, `HashMap<K, V>`, `String` |
+
+Les trois idées à garder en tête dès maintenant :
+
+1. **Tout est une expression ou une déclaration.** Un bloc `if`, un `{}`, une
+   `match` peuvent *retourner une valeur* (comme le ternaire de Python, mais généralisé).
+2. **Pas de `null`, pas d'exceptions.** L'absence est une valeur (`Option<T>`),
+   l'erreur est une valeur (`Result<T, E>`).
+3. **La mutabilité est explicite.** Une variable est immuable par défaut ;
+   on écrit `mut` pour la rendre modifiable.
+
+---
+
+## 0.2 Installation et outillage (VS Code)
+
+```bash
+# 1. Installer la toolchain (Linux/macOS ; sous Windows : rustup-init.exe)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+# 2. Vérifier
+rustc --version
+cargo --version
+```
+
+- **rustup** : le gestionnaire de toolchain (comme `pyenv` pour Python).
+- **rustc** : le compilateur.
+- **cargo** : le couteau suisse — build, dépendances, tests, doc. Tu ne
+  invoqueras presque jamais `rustc` directement.
+
+### Vocabulaire Cargo (à connaître par cœur)
+
+| Terme | Signification |
+|---|---|
+| **crate** | L'unité de compilation. Un binaire ou une bibliothèque. |
+| **Cargo.toml** | Le manifeste : nom, version, dépendances (l'équivalent de `package.json` / `pom.xml`). |
+| **crate racine** | `src/main.rs` (binaire) ou `src/lib.rs` (bibliothèque). |
+| **module** | Sous-unité de code dans une crate (`mod ...;`) — chapitre 5. |
+| **target/** | Le dossier de sortie (à ne pas versionner, comme `node_modules`). |
+
+Commandes du quotidien :
+
+```bash
+cargo new mon_projet    # crée un projet binaire dans mon_projet/
+cargo run               # compile et exécute
+cargo build             # compile (debug)
+cargo build --release   # compile optimisé (dans target/release/)
+cargo check             # vérifie sans générer le binaire (très rapide, à utiliser en continu)
+cargo test              # exécute les tests
+cargo clippy            # linter (attrape les anti-patterns)
+cargo fmt               # formate le code
+cargo add serde         # ajoute une dépendance au Cargo.toml
+```
+
+### VS Code
+
+Installer les extensions : **rust-analyzer** (autocomplétion, erreurs en direct),
+**CodeLLDB** (débogueur), **even-better-toml**. rust-analyzer utilise `cargo check`
+en continu : les erreurs s'affichent à la frappe, comme Pylance en plus strict.
+
+---
+
+## 0.3 Les types de base
+
+```rust
+let entier: i32 = 42;        // signés : i8, i16, i32, i64, i128, isize
+let naturel: u32 = 3000000;  // non signés : u8, u16, u32, u64, u128, usize
+let reel: f64 = 3.14159;     // flottants : f32, f64 (f64 par défaut)
+let booleen: bool = true;
+let caractere: char = 'é';   // un seul caractère Unicode, avec ' pas "
+let texte: &str = "hello";   // une chaîne *vue* (litérale) — voir plus bas
+let chaine: String = String::from("hello"); // chaîne *possédée*, modifiable
+```
+
+Points importants pour toi :
+
+- Le type par défaut des entiers est `i32`, des flottants `f64`. Souvent on
+  n'écrit même pas le type, le compilateur l'infère.
+- `usize` est le type des indices et des tailles : `vec.len()` rend un `usize`.
+- En traitement de données, tu utiliseras surtout `f64`, `i64`, `u32`, `usize`.
+- `&str` vs `String` : différence majeure avec Python. `String` possède son
+  contenu (dans le heap, modifiable) ; `&str` est une *vue* (un pointeur + longueur)
+  sur une chaîne existante. Pour l'instant : littéraux `"..."` → `&str`,
+  construire/manipuler → `String`.
+- Pas de conversion implicite ! `i32 + f64` est une **erreur de compilation**.
+  On convertit explicitement : `x as f64`, ou mieux, `f64::from(x)`.
+
+Types composés :
+
+```rust
+let paire: (i32, f64) = (1, 2.5);        // tuple : taille fixe, types hétérogènes
+let (a, b) = paire;                       // destructuration (comme le unpack Python)
+let mesures: [f64; 4] = [1.0, 2.0, 3.0, 4.0]; // tableau : taille fixe, types homogènes
+```
+
+Pour des tailles dynamiques, on utilisera `Vec<T>` (chapitre 3) — l'équivalent
+de la liste Python.
+
+---
+
+## 0.4 Variables : `let`, `mut`, `const`, `static`, et le shadowing
+
+```rust
+let x = 5;        // immuable par défaut !
+// x = 6;         // ERREUR de compilation
+let mut y = 5;    // mut : modifiable
+y = 6;            // OK
+
+const SEUIL: f64 = 0.5;           // constante : type obligatoire, valeur calculable à la compilation
+static VERSION: &str = "1.0";     // variable globale avec durée de vie = programme entier
+```
+
+- `const` : comme `final` en Java, mais calculé à la compilation, type obligatoire,
+  nom en `SCREAMING_SNAKE_CASE`.
+- `static` : plus rare ; pour l'instant retiens juste que ça existe.
+
+**Le shadowing** — piège conceptuel venu d'aucun de tes langages :
+
+```rust
+let ligne = "42";        // &str
+let ligne: i32 = ligne.trim().parse().unwrap(); // redéclare ligne : nouveau binding de type i32
+```
+
+Ce n'est pas une mutation : c'est une **nouvelle variable** du même nom qui
+« éclipse » la précédente. Très utilisé pour convertir un type tout en gardant
+un nom lisible (`ligne_brute` → `ligne`).
+
+---
+
+## 0.5 Fonctions : `fn`, expressions vs instructions
+
+```rust
+fn celsius_vers_fahrenheit(c: f64) -> f64 {
+    c * 9.0 / 5.0 + 32.0
+}
+
+fn main() {
+    let f = celsius_vers_fahrenheit(25.0);
+    println!("{f} °F");           // interpolation directe (variables simples)
+    println!("{} °F", f);         // ou avec arguments positionnels
+    println!("{f:.2} °F");        // formatage : 2 décimales (comme format en Python)
+}
+```
+
+La subtilité majeure : **expression vs instruction**.
+
+- Une **expression** produit une valeur (ne finit pas par `;`).
+- Une **instruction** ne produit rien (fin par `;`).
+
+La dernière expression d'un bloc sert de valeur de retour (pas de `return`
+nécessaire) :
+
+```rust
+fn moyenne(valeurs: &[f64]) -> f64 {
+    let mut somme = 0.0;
+    for v in valeurs {
+        somme += v;
+    }
+    somme / valeurs.len() as f64   // pas de ; → c'est la valeur retournée
+}
+```
+
+Écrire `somme / valeurs.len() as f64;` (avec le point-virgule) est une erreur
+classique : ça transforme l'expression en instruction, la fonction ne retourne
+plus rien, et le compilateur râle. Erreur que tu feras, garanti. C'est en
+faisant la faute que ça rentre.
+
+`return` existe et sert à sortir **plus tôt** (early return) :
+
+```rust
+fn coefficient(q: f64) -> f64 {
+    if q.is_nan() {
+        return 0.0;            // early return, avec ;
+    }
+    q * 2.0
+}
+```
+
+---
+
+## 0.6 Contrôle de flux
+
+### `if` — c'est une expression
+
+```rust
+let etat = if tension > 3.3 { "haut" } else { "bas" };  // if produit une valeur
+
+// if avec plusieurs branches : pas de parenthèses autour de la condition,
+// pas de elif (comme en Python), pas de switch (on a mieux : match)
+if mesure < 0.0 {
+    println!("négatif");
+} else if mesure == 0.0 {
+    println!("nul");
+} else {
+    println!("positif");
+}
+```
+
+### Les trois boucles
+
+```rust
+// while : classique
+let mut n = 10;
+while n > 0 {
+    n -= 1;
+}
+
+// for : itère sur tout ce qui est itérable — LA boucle du quotidien
+for i in 0..5 {          // 0,1,2,3,4 (intervalle [0, 5), comme range)
+    println!("{i}");
+}
+for i in 0..=5 {         // 0..5 inclus : 0,1,2,3,4,5
+    print!("{i} ");
+}
+for v in &[1.0, 2.0, 3.0] {   // itère par référence
+    println!("{v}");
+}
+
+// loop : boucle infinie intentionnelle, sortable avec une VALEUR
+let mut compteur = 0;
+let resultat = loop {
+    compteur += 1;
+    if compteur == 7 {
+        break compteur * 2;    // break avec valeur : la boucle "rend" 14
+    }
+};
+```
+
+`break` et `continue` existent comme en Python/Java. `loop` est utile pour
+réessayer jusqu'à succès (lire un capteur, parser une entrée…).
+
+### `match` — le couteau suisse (tu vas l'adorer)
+
+C'est le `switch` de Java, mais : exhaustif (le compilateur oblige à couvrir
+tous les cas), et c'est une expression.
+
+```rust
+let code = 404;
+let message = match code {
+    200 => "OK",
+    301 | 302 => "redirection",     // plusieurs valeurs avec |
+    404 => "introuvable",
+    400..=499 => "erreur client",   // intervalle
+    _ => "autre",                   // _ = attrape-tout (comme else/default)
+};
+```
+
+Le matching sur des tuples est très utile en traitement de données :
+
+```rust
+let (min, max) = (12.5, 13.0);
+let verdict = match (min, max) {          // match sur les DEUX valeurs à la fois
+    (a, b) if a == b => "plat",           // garde conditionnelle avec if
+    (0.0, _) => "part de zéro",
+    (a, b) if b > a * 10.0 => "pic",
+    _ => "normal",
+};
+```
+
+---
+
+## 0.7 Structs et enums, en aperçu
+
+Tu les verras en profondeur au chapitre 2, mais tu vas les croiser partout,
+donc le minimum vital :
+
+```rust
+struct Mesure {
+    capteur: String,
+    valeur: f64,
+}
+
+let m = Mesure { capteur: String::from("T1"), valeur: 21.5 };
+println!("{} : {}", m.capteur, m.valeur);   // accès avec le point, comme partout
+
+enum Unite {
+    Celsius,
+    Fahrenheit,
+    Kelvin,
+}
+
+let u = Unite::Celsius;   // on qualifie avec :: comme les statiques de Java
+```
+
+En Rust, `struct` = les champs de données ; `impl` = les méthodes, séparées :
+
+```rust
+impl Mesure {
+    fn est_froide(&self) -> bool {   // &self = "cette instance", comme self en Python (mais typé)
+        self.valeur < 10.0
+    }
+}
+```
+
+---
+
+## 0.8 Le vocabulaire de l'ownership (reconnaître, pas encore maîtriser)
+
+Tu vas lire ces mots dans chaque message d'erreur du compilateur. Vocabulaire
+passif pour l'instant, cours complet au chapitre 1 :
+
+| Terme | Sens |
+|---|---|
+| **owner / propriétaire** | La variable responsable d'une valeur. Il n'y en a qu'une. |
+| **move** | Transfert de propriété. Après `let b = a;` (type non copiable), `a` n'est plus utilisable. |
+| **borrow / emprunt** | Accéder à une valeur sans en prendre la propriété : `&a` (lecture) ou `&mut a` (écriture). |
+| **référence** | Le `&T` / `&mut T` lui-même (le cousin d'un pointeur, mais jamais nul). |
+| **lifetime / durée de vie** | La durée pendant laquelle une référence est valide, notée `'a`. |
+| **copy** | Les types simples (`i32`, `f64`, `bool`, `char`) sont copiés automatiquement, pas "movés". |
+| **dangling reference** | Référence vers une valeur libérée — le compilateur te l'interdit. |
+
+Et l'arme secrète du compilateur : **le borrow checker**. Quand il refuse ton
+code, il explique souvent très bien quoi faire — lis ses messages, ils sont
+pédagogiques (bien meilleurs que les erreurs C++).
+
+---
+
+## 0.9 `Option`, `Result`, `?`, `panic!` (aperçu)
+
+Pas de `null` ni d'exceptions. Deux enums standard servent partout :
+
+```rust
+enum Option<T> { Some(T), None }              // "peut-être une valeur"  (le Optional de Java)
+enum Result<T, E> { Ok(T), Err(E) }           // "succès ou erreur"
+```
+
+Usage de survol pour ce chapitre :
+
+```rust
+// parse() rend un Result : on peut exiger Ok et planter sinon
+let x: i32 = "42".parse().expect("pas un nombre");
+
+// l'opérateur ? : "si c'est Err, retourne l'erreur immédiatement" (chapitre 5)
+let valeur = "3.14".parse::<f64>()?;
+
+// panic! : crash volontaire, réservé aux bugs réels (jamais pour les erreurs attendues)
+```
+
+Règle d'or : `.unwrap()` / `.expect()` = "je suis sûr que ça marche" — bien
+pour les exercices, à bannir du code sérieux (chapitre 5).
+
+---
+
+## 0.10 Macros : le `!`
+
+Tu verras des identifiants suivis de `!` : `println!`, `vec!`, `assert_eq!`.
+Ce sont des **macros** : du code qui génère du code à la compilation. Différence
+avec une fonction : elles peuvent accepter un nombre d'arguments variable et
+sont évaluées à la compilation. Pour l'instant, retiens : `!` = macro, et
+`println!` / `print!` / `format!` / `vec!` sont tes amies.
+
+```rust
+println!("v={:.3} ({})", v, unite);   // comme f"{v:.3}" en Python
+let v = vec![1, 2, 3];                // macro pour construire un Vec facilement
+assert_eq!(2 + 2, 4);                 // macro de test
+```
+
+---
+
+## 0.11 Table des mots-clés (à parcourir, pas à mémoriser)
+
+**Mots-clés actifs** (groupons-les par thème) :
+
+- Variables : `let`, `mut`, `const`, `static`
+- Fonctions : `fn`, `return`
+- Flux : `if`, `else`, `match`, `loop`, `while`, `for`, `in`, `break`, `continue`
+- Types : `struct`, `enum`, `impl`, `trait`, `type`
+- Généricité : `dyn`, `where`, et `impl` dans une position de type (`impl Trait`)
+- Modules : `mod`, `pub`, `use`, `crate`, `self`, `super`, `as`
+- Ownership/pointeurs : `move`, `ref`, `&` (opérateur, pas un mot-clé), `'a` (lifetime)
+- Bas niveau : `unsafe`, `extern`, `union`
+- Asynchrone : `async`, `await`
+- Divers : `true`, `false`, `_`, macro `!`
+
+**Mots réservés pour le futur** (inutilisés aujourd'hui) : `abstract`, `become`,
+`box`, `do`, `final`, `macro`, `override`, `priv`, `typeof`, `unsized`,
+`virtual`, `yield`, `try` — ne pas les utiliser comme noms de variables.
+
+**Mots-clés contextuels** (autorisés comme noms) : `union`, `raw`, `dyn`,
+`macro_rules`, `auto`, `default`, `gen`.
+
+Astuce : pour nommer une variable qui porterait un mot-clé, suffixe `_` :
+`r#type` existe aussi (raw identifier), mais évite, c'est illisible.
+
+---
+
+## 0.12 Conventions de nommage (clippy te rattrapera sinon)
+
+| Élément | Convention | Exemple |
+|---|---|---|
+| Variable, fonction, champ | `snake_case` | `valeur_max` |
+| Type, struct, enum, trait | `UpperCamelCase` | `MesureCapteur` |
+| Constante, statique | `SCREAMING_SNAKE_CASE` | `SEUIL_ALARME` |
+| Module, crate | `snake_case` | `lecture_csv` |
+| Méthode qui convertit | `to_` / `as_` / `into_` | `to_fahrenheit()` |
+
+---
+
+## Exercices du chapitre 0
+
+À faire dans un projet : `cargo new exercices-ch00` puis coller les signatures
+dans `src/main.rs`. Interdiction d'utiliser des crates externes — tout se fait
+avec la bibliothèque standard. Objectif : le vocabulaire, pas l'élégance.
+
+### Exercice 1 — Convertisseur (facile)
+
+Écris une fonction `celsius_vers_kelvin(c: f64) -> f64` et
+`kelvin_vers_celsius(k: f64) -> f64`. Dans `main`, convertis 25 °C → K, puis
+le résultat → °C, et affiche les deux avec 2 décimales.
+
+### Exercice 2 — Statistiques d'un tableau (moyen)
+
+Écris `fn stats(mesures: &[f64]) -> (f64, f64, f64)` qui retourne
+`(min, max, moyenne)`. Si la slice est vide, retourne `(0.0, 0.0, 0.0)`.
+Teste sur `[21.5, 22.1, 19.8, 24.3, 20.9]` et sur une slice vide.
+
+Indice : une slice se parcourt avec `for v in mesures { ... }` et sa longueur
+est `mesures.len()`.
+
+### Exercice 3 — FizzBuzz version match (moyen)
+
+Pour `n` de 1 à 20 : affiche `fizz` si divisible par 3, `buzz` si par 5,
+`fizzbuzz` si par les deux, sinon le nombre. **Contrainte : utilise `match`**
+sur le tuple `(n % 3, n % 5)`, pas des if imbriqués.
+
+### Exercice 4 — Lecture de valeur (difficile, préfiguration du fil rouge)
+
+Écris `fn parse_mesure(ligne: &str) -> f64` qui interprète une ligne comme
+`"  21.5 "` (avec espaces parasites) et retourne la valeur, ou `0.0` si la
+ligne est vide ou invalide. Utilise `trim()`, puis `parse::<f64>()` et un
+`match` sur le `Result` retourné. Teste sur : `"  21.5 "`, `""`, `"abc"`,
+`"-3.5"`, `"1e2"` (100.0 — oui, `parse` gère la notation scientifique).
+
+---
+
+## Solutions (ne lire qu'après avoir essayé !)
+
+<details>
+<summary>Solution exercice 1</summary>
+
+```rust
+fn celsius_vers_kelvin(c: f64) -> f64 {
+    c + 273.15
+}
+
+fn kelvin_vers_celsius(k: f64) -> f64 {
+    k - 273.15
+}
+
+fn main() {
+    let k = celsius_vers_kelvin(25.0);
+    let c = kelvin_vers_celsius(k);
+    println!("25.0 °C = {k:.2} K");
+    println!("{k:.2} K = {c:.2} °C");
+}
+```
+
+</details>
+
+<details>
+<summary>Solution exercice 2</summary>
+
+```rust
+fn stats(mesures: &[f64]) -> (f64, f64, f64) {
+    if mesures.is_empty() {
+        return (0.0, 0.0, 0.0);
+    }
+    let mut min = mesures[0];
+    let mut max = mesures[0];
+    let mut somme = 0.0;
+    for v in mesures {
+        if *v < min { min = *v; }
+        if *v > max { max = *v; }
+        somme += v;
+    }
+    (min, max, somme / mesures.len() as f64)
+}
+
+fn main() {
+    let donnees = [21.5, 22.1, 19.8, 24.3, 20.9];
+    let (min, max, moy) = stats(&donnees);
+    println!("min={min:.2} max={max:.2} moy={moy:.2}");
+    println!("{:?}", stats(&[]));
+}
+```
+
+Note le `*v` : dans la boucle `for v in mesures`, `v` est une **référence**
+vers le f64, pas le f64 lui-même. On déréférence avec `*`. `somme += v` marche
+sans `*` grâce à une facilité du compilateur, mais la comparaison en exige un.
+Ce mystère sera expliqué au chapitre 1.
+
+</details>
+
+<details>
+<summary>Solution exercice 3</summary>
+
+```rust
+fn main() {
+    for n in 1..=20 {
+        let mot = match (n % 3, n % 5) {
+            (0, 0) => "fizzbuzz",
+            (0, _) => "fizz",
+            (_, 0) => "buzz",
+            _ => "",
+        };
+        if mot.is_empty() {
+            println!("{n}");
+        } else {
+            println!("{mot}");
+        }
+    }
+}
+```
+
+Variante encore plus rustique (expression `if/else` imbriquée, une seule
+instruction d'affichage) :
+
+```rust
+fn main() {
+    for n in 1..=20 {
+        let mot = match (n % 3, n % 5) {
+            (0, 0) => "fizzbuzz".to_string(),
+            (0, _) => "fizz".to_string(),
+            (_, 0) => "buzz".to_string(),
+            _ => format!("{n}"),
+        };
+        println!("{mot}");
+    }
+}
+```
+
+Tu y vois au passage `to_string()` et `format!` — la fabrique de `String`
+équivalente au f-string Python.
+
+</details>
+
+<details>
+<summary>Solution exercice 4</summary>
+
+```rust
+fn parse_mesure(ligne: &str) -> f64 {
+    let nettoye = ligne.trim();
+    if nettoye.is_empty() {
+        return 0.0;
+    }
+    match nettoye.parse::<f64>() {
+        Ok(valeur) => valeur,
+        Err(_) => 0.0,
+    }
+}
+
+fn main() {
+    for ligne in ["  21.5 ", "", "abc", "-3.5", "1e2"] {
+        println!("{ligne:?} -> {}", parse_mesure(ligne));
+    }
+}
+```
+
+</details>
+
+---
+
+## Auto-évaluation — tu es prêt pour le chapitre 1 si…
+
+- [ ] Tu peux expliquer la différence entre expression et instruction, et
+  pourquoi un `;` en trop casse une fonction.
+- [ ] Tu sais pourquoi `let x = 5; x = 6;` ne compile pas.
+- [ ] Tu peux écrire un `match` sur un tuple avec des gardes `if`.
+- [ ] Tu sais ce que veulent dire `move`, `borrow`, `mut`, `lifetime` — même
+  vaguement, sans savoir les utiliser.
+- [ ] Tu utilises `cargo run` / `cargo check` sans réfléchir.
+
+Les 4 exercices sont faits ? On passe au **chapitre 1 : ownership, borrowing et
+références** — le chapitre qui fait dire à tout le monde "ah, c'est ça, Rust".
