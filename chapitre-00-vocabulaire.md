@@ -149,6 +149,90 @@ let mesures: [f64; 4] = [1.0, 2.0, 3.0, 4.0]; // tableau : taille fixe, types ho
 Pour des tailles dynamiques, on utilisera `Vec<T>` (chapitre 3) — l'équivalent
 de la liste Python.
 
+### L'inférence : à quel moment dois-je écrire le type ?
+
+Bonne nouvelle : **presque jamais**. Le compilateur déduit (infère) le type
+depuis le contexte — la valeur littérale, les opérations, la signature des
+fonctions appelées :
+
+```rust
+let x = 5;            // i32 (défaut des entiers)
+let y = 2.5;          // f64 (défaut des flottants)
+let z = x + y;        // ERREUR ici : x est i32, y est f64 → pas de mélange (voir plus bas)
+let n = mesures.len(); // usize, déduit du retour de len()
+```
+
+Deux mécanismes pour forcer un type SANS annotation de variable :
+
+```rust
+let gros = 5i64;      // suffixe sur le littéral : 5u8, 3.14f32, 10_000_000u64...
+let taux: f32 = 0.5;  // annotation : les littéraux s'adaptent au type attendu
+```
+
+Quand l'annotation devient **obligatoire** : dans les signatures de fonctions
+(`fn f(x: f64)`), les champs de struct, et tout endroit où le contexte ne
+suffit pas à décider (`let v = "3".parse().unwrap();` ne compile pas : parse
+de quoi ? il faut `let v: f64 = ...`). Règle pratique : on écrit les types sur
+les **frontières** (paramètres, retours, champs), et le compilateur propage
+l'inférence dans tout le reste.
+
+### Conversions de types : le casting
+
+**Règle d'or : aucune conversion implicite.** Pas de promotion automatique
+comme en C, pas de coercition discrète comme en Java (`int` → `long`).
+Mélanger deux types dans une opération est une **erreur de compilation** :
+
+```rust
+let entiers = 3i32;
+let reels = 2.5f64;
+// let quotient = entiers / reels;     // ERREUR : i32 et f64 ne se mélangent pas
+let quotient = entiers as f64 / reels; // OK : conversion explicite → 1.2
+```
+
+L'opérateur de conversion primitif est **`as`**. Ce qu'il autorise, et à quel
+prix :
+
+| Conversion | Autorisé ? | Comportement |
+|---|---|---|
+| entier → entier (toute combinaison) | oui | **écrêtage** : `i64` → `i32` garde les bits bas (résultat possiblement faux !) ; petit → grand : zéro-extend (non signé) ou extension de signe (signé) |
+| entier → flottant | oui | perte de **précision** possible au-delà de 2^53 pour les grands `i64` |
+| flottant → entier | oui | troncature vers zéro **avec écrêtage** : `250.7 as u8` = 250, `-1.5 as u8` = 0, `1e10 as u8` = 255, `NaN as u8` = 0 (pas d'overflow panic, pas de bits incohérents) |
+| flottant → flottant | oui | `f64` → `f32` perd de la précision |
+| `bool` → entier | oui | `false` = 0, `true` = 1 |
+| `char` → entier (u32…) | oui | donne le point Unicode |
+| `u8` → `char` | oui | seul entier castable vers `char` |
+| entier quelconque → `char`, flottant → `char`, `char` → `bool`… | **non** | erreur de compilation |
+
+Le piège à retenir : **`as` ne vérifie rien**. Une conversion qui perd de
+l'information passe silencieusement. Pour des conversions sûres et vérifiées,
+la bibliothèque standard propose mieux :
+
+```rust
+let petit = 42i32;
+
+let grand: i64 = petit.into();       // From/Into : seulement les conversions SANS perte
+let grand = i64::from(petit);        // (équivalent, plus explicite)
+
+let risque = 300i64;
+let reduit = match i32::try_from(risque) {
+    Ok(v) => v,            // 300 tenait dans un i32
+    Err(_) => 0,           // débordement : ici on décide quoi faire
+};
+// TryFrom : i64→i32 peut déborder → retourne un Result, on vérifie
+
+let v: f64 = "3.14".parse().unwrap(); // texte → nombre (déjà vu en exo 4)
+```
+
+Pour ton fil rouge, la politique pragmatique :
+
+1. **Mesures et calculs : du `f64` partout**, convertis une seule fois à
+   l'entrée des données (là où tu parses).
+2. **Indices, tailles, boucles : `usize`** — d'où le `mesures.len() as f64`
+   de l'exercice 2 : le `len()` est un entier, la moyenne un flottant.
+3. **`as` réservé aux conversions où tu ACCEPTES la perte** (arrondir un
+   flottant pour l'affichage, réduire une taille). Pour tout ce qui doit être
+   exact, `try_into()` ou `From`.
+
 ---
 
 ## 0.4 Variables : `let`, `mut`, `const`, `static`, et le shadowing
