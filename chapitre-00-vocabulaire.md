@@ -113,32 +113,81 @@ rust-analyzer affiche au-dessus de `fn main()`).
 
 ---
 
-## 0.3 Les types de base
+## 0.3 Les types de base — le tour complet
+
+### Les entiers
+
+| Type | Taille | Plage | Remarque |
+|---|---|---|---|
+| `i8` / `u8` | 1 octet | −128..127 / 0..255 | `u8` = l'octet brut (fichiers, réseau) |
+| `i16` / `u16` | 2 octets | ±32 767 / 0..65 535 | audio 16 bits, pixels |
+| `i32` / `u32` | 4 octets | ±2,1 × 10⁹ / 0..4,3 × 10⁹ | **défaut des entiers** |
+| `i64` / `u64` | 8 octets | ±9,2 × 10¹⁸ / 0..1,8 × 10¹⁹ | timestamps, compteurs |
+| `i128` / `u128` | 16 octets | ±1,7 × 10³⁸ | rare |
+| `isize` / `usize` | taille pointeur | 64 bits sur machine 64 bits | **indices et tailles** : `vec.len()` rend `usize` |
+
+Le `i`/`u` veut dire signé (int) / non signé (uint), comme en C. Le type par
+défaut est `i32` : c'est presque toujours le bon choix pour un compteur.
+
+**Le débordement** (détail qui distingue Rust du C) : `255u8 + 1` fait
+**panic** (crash propre avec message) en mode debug, mais **revient à 0**
+silencieusement en mode `--release` — comportement hérité du C pour la
+performance. Si un débordement est possible, dis-le explicitement :
 
 ```rust
-let entier: i32 = 42;        // signés : i8, i16, i32, i64, i128, isize
-let naturel: u32 = 3000000;  // non signés : u8, u16, u32, u64, u128, usize
-let reel: f64 = 3.14159;     // flottants : f32, f64 (f64 par défaut)
-let booleen: bool = true;
-let caractere: char = 'é';   // un seul caractère Unicode, avec ' pas "
-let texte: &str = "hello";   // une chaîne *vue* (litérale) — voir plus bas
-let chaine: String = String::from("hello"); // chaîne *possédée*, modifiable
+let a = 250u8;
+a.checked_add(10)     // None : le débordement est détecté, pas subi
+a.wrapping_add(10)    // 4 : "oui, je veux le retour à zéro" (arithmétique modulo)
+a.saturating_add(10)  // 255 : "écrête au maximum" (très utile en traitement de signaux)
 ```
 
-Points importants pour toi :
+### Les flottants
 
-- Le type par défaut des entiers est `i32`, des flottants `f64`. Souvent on
-  n'écrit même pas le type, le compilateur l'infère.
-- `usize` est le type des indices et des tailles : `vec.len()` rend un `usize`.
-- En traitement de données, tu utiliseras surtout `f64`, `i64`, `u32`, `usize`.
-- `&str` vs `String` : différence majeure avec Python. `String` possède son
-  contenu (dans le heap, modifiable) ; `&str` est une *vue* (un pointeur + longueur)
-  sur une chaîne existante. Pour l'instant : littéraux `"..."` → `&str`,
-  construire/manipuler → `String`.
-- Pas de conversion implicite ! `i32 + f64` est une **erreur de compilation**.
-  On convertit explicitement : `x as f64`, ou mieux, `f64::from(x)`.
+| Type | Taille | Précision décimale | Usage |
+|---|---|---|---|
+| `f32` | 4 octets | ~7 chiffres | gros volumes de données, GPU, ML |
+| `f64` | 8 octets | ~15-16 chiffres | **défaut des flottants**, le choix par défaut |
 
-Types composés :
+Les deux suivent la norme IEEE 754, comme le `float`/`double` de Java et le
+`float` de Python. Conséquences à connaître par cœur :
+
+```rust
+0.1 + 0.2 == 0.3          // FALSE ! (représentation binaire : 0.30000000000000004)
+// comparer des flottants : toujours avec une tolérance
+(0.1 + 0.2 - 0.3).abs() < 1e-9   // true
+f64::NAN == f64::NAN      // false aussi : NaN n'est égal à rien, même à lui-même
+1.0 / 0.0                 // inf (pas de panic : le flottant déborde vers ±infinité)
+0.0 / 0.0                 // NaN
+```
+
+Pour trier ou comparer des flottants qui peuvent être `NaN`, on utilise
+`partial_cmp` ou `total_cmp` — le compilateur t'empêchera de trier naïvement
+(chapitre 3). Et souviens-toi de la règle de la section précédente :
+**entier et flottant ne se mélangent jamais implicitement**.
+
+### `bool` et `char`
+
+```rust
+let ok: bool = true;
+// pas de cast implicite depuis un entier : if 1 {} est une ERREUR (contrairement au C)
+let octet = ok as u8;     // 0 ou 1 — seule direction de cast autorisée pour bool
+
+let c: char = 'é';        // 4 OCTETS : un "scalaire Unicode", pas un octet ASCII
+let emoji: char = '🦀';    // donc les emojis tiennent dans un char
+let esc: char = '\n';      // échappements classiques : \n \t \\ \' \u{1F600}
+```
+
+Piège en apparence bénin : en Rust, `'A'` est un `char`, `"A"` est une `&str`
+— les deux ne se mélangent pas plus que `i32` et `f64`.
+
+### `&str` vs `String`
+
+Différence majeure avec Python. `String` possède son contenu (dans le heap,
+modifiable) ; `&str` est une *vue* (un pointeur + une longueur) sur une chaîne
+existante. Pour l'instant : littéraux `"..."` → `&str`, construire/manipuler →
+`String`. On approfondit au chapitre 3.
+
+### Types composés
 
 ```rust
 let paire: (i32, f64) = (1, 2.5);        // tuple : taille fixe, types hétérogènes
@@ -148,6 +197,162 @@ let mesures: [f64; 4] = [1.0, 2.0, 3.0, 4.0]; // tableau : taille fixe, types ho
 
 Pour des tailles dynamiques, on utilisera `Vec<T>` (chapitre 3) — l'équivalent
 de la liste Python.
+
+### Les littéraux en détail
+
+```rust
+let a = 1_000_000;         // séparateur de lisibilité, ignoré par le compilateur
+let h = 0xff;              // hexadécimal : 255
+let o = 0o777;             // octal : 511
+let bin = 0b1010_1010;     // binaire (avec séparateur, pratique pour les registres)
+let octet = 42u8;          // suffixe de type sur le littéral
+let petit = 1.5f32;        // idem pour les flottants
+let aussi = 5.;            // "5." = 5.0 en f64 (le point suffit)
+```
+
+Et la règle du **`0` vs `0.0`**, sans exception : un littéral sans point est
+un littéral *entier*. `let x: f64 = 0;` est une **erreur de compilation**
+(`expected f64, found integer`) — pas d'alias, pas de promotion. Dans le
+contexte opposé, en revanche, les littéraux flottants s'adaptent :
+`let t: f32 = 0.5;` compile sans suffixe.
+
+### L'inférence : à quel moment dois-je écrire le type ?
+
+Bonne nouvelle : **presque jamais**. Le compilateur déduit (infère) le type
+depuis le contexte — la valeur littérale, les opérations, la signature des
+fonctions appelées :
+
+```rust
+let x = 5;            // i32 (défaut des entiers)
+let y = 2.5;          // f64 (défaut des flottants)
+let n = mesures.len(); // usize, déduit du retour de len()
+```
+
+Deux mécanismes pour forcer un type SANS annotation de variable :
+
+```rust
+let gros = 5i64;      // suffixe sur le littéral : 5u8, 3.14f32, 10_000_000u64...
+let taux: f32 = 0.5;  // annotation : les littéraux s'adaptent au type attendu
+```
+
+Quand l'annotation devient **obligatoire** : dans les signatures de fonctions
+(`fn f(x: f64)`), les champs de struct, et tout endroit où le contexte ne
+suffit pas à décider (`let v = "3".parse().unwrap();` ne compile pas : parse
+de quoi ? il faut `let v: f64 = ...`). Règle pratique : on écrit les types sur
+les **frontières** (paramètres, retours, champs), et le compilateur propage
+l'inférence dans tout le reste.
+
+Rust reste donc **statiquement et strictement typé** — l'inférence t'épargne
+l'écriture, pas la vérification. Il n'y a aucun « typage dynamique » : le type
+de chaque variable est fixé à la compilation et ne change jamais.
+
+### Mélanger les types : l'erreur de compilation typique
+
+Aucune conversion implicite, y compris dans le sens « élargissant » qui te
+semblerait inoffensif (i32 → i64 ne perd rien, mais Rust refuse quand même) :
+
+```rust
+let petit = 3i32;
+let grand = 10i64;
+
+// let somme = petit + grand;      // ERREUR
+// error[E0308]: mismatched types
+//   --> expected `i64`, found `i32`
+//   help: you can convert an `i32` to an `i64`: `petit.into()`
+// (note le `help:` : le compilateur propose souvent la correction !)
+
+// let quotient = petit / 2.0;     // ERREUR : i32 et f64 ne se mélangent pas
+// let ok = petit as f64 / 2.0;    // conversion explicite : 1.5
+
+// let mut total = 0.0f64;
+// total = 2;                      // ERREUR : 2 est entier, total est f64
+// total = 2.0;                    // OK
+
+// mesures[1.5]                    // ERREUR : un indice doit être usize, jamais un flottant
+```
+
+Les quatre situations qui produiront 90 % de tes erreurs de typage :
+1. arithmétique ou comparaison entre types différents → convertis un côté,
+2. affectation d'un littéral mal typé à une variable déjà typée → ajoute `.0`,
+3. indexation avec un flottant ou un i32 → `as usize`,
+4. passage d'argument du mauvais type à une fonction → relis sa signature.
+
+### Conversions de types : le casting
+
+L'opérateur de conversion primitif est **`as`**. Ce qu'il autorise, et à quel
+prix :
+
+| Conversion | Autorisé ? | Comportement |
+|---|---|---|
+| entier → entier (toute combinaison) | oui | **écrêtage** : `i64` → `i32` garde les bits bas (résultat possiblement faux !) ; petit → grand : zéro-extend (non signé) ou extension de signe (signé) |
+| entier → flottant | oui | perte de **précision** possible au-delà de 2⁵³ pour les grands `i64` |
+| flottant → entier | oui | troncature vers zéro **avec écrêtage** : `250.7 as u8` = 250, `-1.5 as u8` = 0, `1e10 as u8` = 255, `NaN as u8` = 0 (pas d'overflow panic, pas de bits incohérents) |
+| flottant → flottant | oui | `f64` → `f32` perd de la précision |
+| `bool` → entier | oui | `false` = 0, `true` = 1 |
+| `char` → entier (u32…) | oui | donne le point Unicode |
+| `u8` → `char` | oui | seul entier castable vers `char` |
+| entier quelconque → `char`, flottant → `char`, `char` → `bool`… | **non** | erreur de compilation |
+
+Démonstration des pièges de la première ligne :
+
+```rust
+let gros: i64 = 300;
+println!("{}", gros as i8);   // 44 !  300 mod 256 : les bits hauts sont jetés, SILENCIEUSEMENT
+
+println!("{}", 65u8 as char); // 'A' (code ASCII)
+println!("{}", 'A' as u32);   // 65 (point Unicode)
+
+let timestamp_ms = 9_223_372_036_854_775_807i64 as f64; // 9.223372e18 : arrondi, précision perdue
+```
+
+Le piège à retenir : **`as` ne vérifie rien**. Une conversion qui perd de
+l'information passe silencieusement. Pour des conversions sûres et vérifiées,
+la bibliothèque standard propose mieux :
+
+```rust
+let petit = 42i32;
+
+let grand: i64 = petit.into();       // From/Into : seulement les conversions SANS perte
+let grand = i64::from(petit);        // (équivalent, plus explicite)
+
+let risque = 300i64;
+let reduit = match i32::try_from(risque) {
+    Ok(v) => v,            // 300 tenait dans un i32
+    Err(_) => 0,           // débordement : ici on décide quoi faire
+};
+// TryFrom : i64→i32 peut déborder → retourne un Result, on vérifie
+
+let v: f64 = "3.14".parse().unwrap(); // texte → nombre (déjà vu en exo 4)
+```
+
+### Les risques silencieux d'un mauvais typage
+
+Ceux qui ne font **pas** d'erreur de compilation — les plus dangereux :
+
+1. **La troncature `as`** : `gros as i8` ci-dessus. Règle : n'écris `as`
+   qu'en te demandant explicitement « qu'est-ce que je perds ? ».
+2. **La précision `i64` → `f64`** : au-delà de 2⁵³ (≈ 9 × 10¹⁵), tous les
+   entiers ne sont plus représentables. Timestamps en nanosecondes,
+   identifiants : passer par `f64` peut corrompre des valeurs *sans aucun
+   avertissement*.
+3. **L'accumulation en `f32`** : sommer 10 millions de mesures en `f32`
+   dérive nettement plus qu'en `f64`. Pour des sommes de données réelles :
+   `f64`, toujours.
+4. **L'égalité de flottants** : `a == b` après calculs → presque toujours
+   faux. Utilise `(a - b).abs() < EPSILON`.
+5. **La propagation de `NaN`** : une seule mesure `NaN` dans ta série, et
+   min, max, moyenne deviennent `NaN` à leur tour. En traitement de données,
+   filtre les `NaN` avant toute agrégation (`v.is_nan()`).
+
+### Politique pragmatique pour le fil rouge
+
+1. **Mesures et calculs : du `f64` partout**, convertis une seule fois à
+   l'entrée des données (là où tu parses).
+2. **Indices, tailles, boucles : `usize`** — d'où le `mesures.len() as f64`
+   de l'exercice 2 : le `len()` est un entier, la moyenne un flottant.
+3. **`as` réservé aux conversions où tu ACCEPTES la perte** (arrondir un
+   flottant pour l'affichage, réduire une taille). Pour tout ce qui doit être
+   exact, `try_into()` ou `From`.
 
 ---
 
