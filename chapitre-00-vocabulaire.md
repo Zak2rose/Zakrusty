@@ -75,6 +75,42 @@ Installer les extensions : **rust-analyzer** (autocomplétion, erreurs en direct
 **CodeLLDB** (débogueur), **even-better-toml**. rust-analyzer utilise `cargo check`
 en continu : les erreurs s'affichent à la frappe, comme Pylance en plus strict.
 
+**Vérifier que tout est bien installé** : ouvre le terminal intégré de VS Code
+(`Terminal > New Terminal` ou `` Ctrl+ù ``) et tape `rustc --version` puis
+`cargo --version`. Si les deux répondent avec un numéro de version, c'est bon.
+Si la commande est introuvable, ferme et rouvre VS Code (pour que le `PATH` mis
+à jour par rustup soit repris), puis retente.
+
+**Créer un fichier Rust : JAMAIS via `File > New File`.** C'est le point qui
+te bloque : en Python tu peux créer un `.py` isolé et l'exécuter, en Rust non —
+un fichier `.rs` n'a de sens qu'à l'intérieur d'un **projet Cargo**. Le workflow
+est toujours le même :
+
+```bash
+# Dans le terminal de VS Code, positionne-toi où tu veux ton projet :
+cd ~/Projets
+cargo new exercices-ch00     # crée le dossier exercices-ch00/
+code exercices-ch00          # ouvre ce dossier dans VS Code (File > Open Folder marche aussi)
+```
+
+Le projet contient :
+
+```
+exercices-ch00/
+├── Cargo.toml      <- le manifeste (nom, version, dépendances)
+└── src/
+    └── main.rs     <- TON code va ici
+```
+
+Ouvre **le dossier du projet** (pas un fichier isolé) : VS Code détecte le
+`Cargo.toml`, rust-analyzer démarre, et là seulement tu as l'autocomplétion et
+les erreurs en direct. Pour ajouter un fichier, clic droit sur `src/` >
+`New File` (par exemple `tests.rs`) — un fichier `.rs` créé en dehors d'un
+projet ne sera jamais reconnu par rust-analyzer.
+
+Pour exécuter : `cargo run` dans le terminal intégré (ou les boutons ▶ que
+rust-analyzer affiche au-dessus de `fn main()`).
+
 ---
 
 ## 0.3 Les types de base
@@ -199,11 +235,23 @@ fn coefficient(q: f64) -> f64 {
 
 ### `if` — c'est une expression
 
-```rust
-let etat = if tension > 3.3 { "haut" } else { "bas" };  // if produit une valeur
+En Python tu connais l'expression ternaire : `etat = "haut" if tension > 3.3 else "bas"`.
+En Rust, le `if` **lui-même** est une expression qui produit une valeur — le
+ternaire généralisé, en somme :
 
-// if avec plusieurs branches : pas de parenthèses autour de la condition,
-// pas de elif (comme en Python), pas de switch (on a mieux : match)
+```rust
+let tension = 3.1;                                       // un voltage fictif
+let etat = if tension > 3.3 { "haut" } else { "bas" };   // if produit une valeur : etat vaut "bas"
+```
+
+Ça se lit : « `etat` reçoit le résultat du `if` ». La branche choisie
+(`"haut"` ou `"bas"`) devient la valeur du `if`. Contrainte : les deux branches
+doivent produire **le même type** (ici deux `&str`), sinon le compilateur refuse.
+
+Pour le `if` classique multi-branches : pas de parenthèses autour de la
+condition, pas de `elif` (comme en Python), pas de `switch` (on a mieux : `match`).
+
+```rust
 if mesure < 0.0 {
     println!("négatif");
 } else if mesure == 0.0 {
@@ -279,27 +327,46 @@ let verdict = match (min, max) {          // match sur les DEUX valeurs à la fo
 ## 0.7 Structs et enums, en aperçu
 
 Tu les verras en profondeur au chapitre 2, mais tu vas les croiser partout,
-donc le minimum vital :
+donc définissons-les proprement dès maintenant :
+
+**`struct` — une structure.** Un type que TU définis, qui regroupe plusieurs
+valeurs nommées. C'est le cousin typé de trois choses que tu connais : le
+dictionnaire Python, la classe Java (partie données), et le `struct` du C.
+Deux différences majeures avec le dictionnaire Python :
+- les **clés sont fixes** et écrites à la définition (on ne peut pas ajouter
+  une clé en cours de route, comme `d["nouvelle_cle"] = ...`) ;
+- **toutes les valeurs d'un même champ ont le même type** (ici `valeur` est
+  toujours un `f64`), vérifié à la compilation.
 
 ```rust
-struct Mesure {
-    capteur: String,
-    valeur: f64,
+struct Mesure {          // DÉFINITION du type : à quoi ressemble une Mesure
+    capteur: String,     // un champ nommé capteur, de type String
+    valeur: f64,         // un champ nommé valeur, de type f64
 }
 
-let m = Mesure { capteur: String::from("T1"), valeur: 21.5 };
+let m = Mesure { capteur: String::from("T1"), valeur: 21.5 };  // CRÉATION d'une instance
 println!("{} : {}", m.capteur, m.valeur);   // accès avec le point, comme partout
+```
 
-enum Unite {
+**`enum` — une énumération.** Un type qui ne peut valoir qu'**une valeur parmi
+une liste fermée de possibilités**. L'équivalent le plus proche de ton passé :
+l'enum Java (`enum Unite { CELSIUS, FAHRENHEIT }`), ou en Python le
+`enum.Enum` — mais en Rust c'est utilisé partout, à chaque coin de rue.
+
+```rust
+enum Unite {             // DÉFINITION : une Unite est Celsius OU Fahrenheit OU Kelvin
     Celsius,
     Fahrenheit,
     Kelvin,
 }
 
-let u = Unite::Celsius;   // on qualifie avec :: comme les statiques de Java
+let u = Unite::Celsius;  // CRÉATION : on choisit une variante
 ```
 
-En Rust, `struct` = les champs de données ; `impl` = les méthodes, séparées :
+**`impl` — implémentation.** Un bloc qui **attache des fonctions (méthodes) à
+un type**. En Java et Python, les méthodes vivent DANS la classe ; en Rust, les
+données (`struct`) et les méthodes (`impl`) sont écrites séparément, mais le
+résultat est le même : `m.est_froide()`.
 
 ```rust
 impl Mesure {
@@ -308,6 +375,30 @@ impl Mesure {
     }
 }
 ```
+
+### Le symbole `::` — c'est quoi ?
+
+Tu as vu `::` à deux endroits : `String::from("T1")` et `Unite::Celsius`. Il
+signifie toujours la même chose : **« à l'intérieur de »**. `Unite::Celsius` =
+« la variante Celsius à l'intérieur de l'enum Unite ». `String::from` =
+« la fonction `from` qui vit à l'intérieur du type `String` ».
+
+Attention, ce n'est **pas** un cast, et ce n'est **pas** un opérateur qu'on
+applique à une instance :
+
+```rust
+let t = String::from("T1");   // String::from est une fonction ASSOCIÉE au type String :
+                              // elle n'a pas de self, on l'appelle sur LE TYPE, pas sur une valeur
+let u = t.to_uppercase();     // ici, . (point) : méthode appelée sur UNE instance (elle prend &self)
+```
+
+La règle est donc :
+- `Type::chose` → fonction ou constante attachée au **type** (l'analogue des
+  méthodes statiques Java, comme `Integer.parseInt(...)`) ;
+- `instance.methode()` → méthode attachée à une **valeur** (comme toujours).
+
+Et ce n'est pas un cast : les conversions se font avec `as`, `into()`,
+`parse()`… comme vu en 0.3.
 
 ---
 
